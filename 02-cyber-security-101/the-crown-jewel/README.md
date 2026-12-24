@@ -34,13 +34,43 @@ IDS wykrył reverse shell wychodzący z serwera Jira. Dalsza analiza pokazała w
 
 ## Analiza
 
-- **Exploit:** User-Agent `CVE-202X-EXPLOIT` wystąpił 1 raz (0.055%), pozostałe po ponad 300 razy. Żądanie `POST /vulnerable_endpoint?cmd=RCE` to próba zdalnego wykonania kodu. Kod 404 nie dowodzi, że atak się nie udał.
-- **Reverse shell:** 2 sekundy po exploicie Jira sama połączyła się z tym samym adresem na porcie 8080, więc atakujący mógł zdalnie wykonywać polecenia.
-- **Skanowanie:** 59 połączeń z Jiry na porty 22, 80, 443 i 445, do wielu adresów. To rozpoznanie sieci, jeszcze nie lateral movement.
-- **Host `10.10.10.200`:** Jira połączyła się z nim na porcie 8443, a niecałe 4 minuty później zaczął wysyłać zapytania DNS. Może to wskazywać na lateral movement, ale nie mam na to dowodu.
-- **ARP spoofing:** jeden MAC podawał się za bramę `10.10.10.1` i za `10.10.10.150`, czyli stanął pośrodku.
-- **Dane logowania:** `10.10.10.150` wysłał login i hasło do bramy, ale ramka trafiła na MAC atakującego. HTTP (port 80) ich nie szyfruje.
-- **DNS:** 500 zapytań w około 2 minuty z długimi, losowo wyglądającymi subdomenami. Wskazuje to na eksfiltrację. Nie odkodowałem ich, więc nie wiem, jakie dane wyciekły.
+### 1. Reverse shell
+
+2 sekundy po exploicie Jira sama połączyła się z tym samym adresem na porcie 8080, więc atakujący mógł zdalnie wykonywać polecenia.
+
+<img src="screenshots/01-ids-alert.png" alt="Alert IDS" width="700">
+
+### 2. Exploit na Jirze
+
+User-Agent `CVE-202X-EXPLOIT` wystąpił 1 raz (0.055%), pozostałe po ponad 300 razy. Żądanie `POST /vulnerable_endpoint?cmd=RCE` to próba zdalnego wykonania kodu. Kod 404 nie dowodzi, że atak się nie udał.
+
+<img src="screenshots/02-user-agent.png" alt="Lista User-Agentów" width="700">
+
+### 3. Skanowanie sieci
+
+59 połączeń z Jiry na porty 22, 80, 443 i 445, do wielu adresów. To rozpoznanie sieci, jeszcze nie lateral movement.
+
+Jira połączyła się z nim na porcie 8443, a niecałe 4 minuty później zaczął wysyłać zapytania DNS. Może to wskazywać na lateral movement, ale nie mam na to dowodu.
+
+<img src="screenshots/03-netflow.png" alt="Porty docelowe" width="700">
+
+### 4. ARP spoofing
+
+jeden MAC podawał się za bramę `10.10.10.1` i za `10.10.10.150`, czyli stanął pośrodku.
+
+<img src="screenshots/05-arp.png" alt="Fałszywe odpowiedzi ARP" width="700">
+
+### 5. Przechwycone dane logowania
+
+`10.10.10.150` wysłał login i hasło do bramy, ale ramka trafiła na MAC atakującego. HTTP (port 80) ich nie szyfruje.
+
+<img src="screenshots/06-post.png" alt="Przechwycone logowanie, hasło zamazane" width="700">
+
+### 6. Eksfiltracja przez DNS
+
+500 zapytań w około 2 minuty z długimi, losowo wyglądającymi subdomenami. Wskazuje to na eksfiltrację. Nie odkodowałem ich, więc nie wiem, jakie dane wyciekły.
+
+<img src="screenshots/07b-dns-zapytania.png" alt="Zapytania do exfil-domain.xyz" width="700">
 
 ## Werdykt
 
@@ -65,7 +95,16 @@ Prawdziwy atak (True Positive), pewność: wysoka.
 
 ## Czego się nauczyłem
 
-Najważniejsza jest korelacja czasowa. Pomaga schemat: kto → do kogo → na jaki port → kiedy. Drobne szczegóły, np. nietypowy User-Agent, potrafią zmienić cały obraz dochodzenia.
+Nauczyłem się w praktyce, jak działa reverse shell i na co zwracać uwagę, żeby go wykryć.
+
+- Najważniejsza jest korelacja czasowa. Pomaga schemat: kto → do kogo → na jaki port → kiedy.
+- Drobne szczegóły, które na pierwszy rzut oka wydają się bez znaczenia, mogą zmienić cały obraz dochodzenia.
+- Nietypowy User-Agent może wskazać, z czym mamy do czynienia.
+- Przed ARP spoofingiem chronią DHCP Snooping i Dynamic ARP Inspection, warto też mieć alert, gdy jeden MAC podaje się za kilka IP.
+- Haseł nie wolno przesyłać przez HTTP, Telnet ani FTP.
+- Komputery powinny pytać tylko firmowy DNS, a resztę trzeba blokować na firewallu.
+- Dużo zapytań DNS w krótkim czasie może oznaczać eksfiltrację danych.
+- Krótkie połączenia na port 445 do wielu hostów wskazują na skanowanie sieci.
 
 ## Zapytania i filtry
 
@@ -77,16 +116,3 @@ index=network_logs log_type=dns "exfil-domain.xyz"
 arp.opcode == 2
 http.request.method == "POST" && eth.dst == 00:0c:29:11:22:33
 ```
-
-## Dowody
-
-![Alert IDS](screenshots/01-ids-alert.png)
-![Lista User-Agentów](screenshots/02-user-agent.png)
-![Żądanie z exploitem](screenshots/02b-exploit.png)
-![Skanowanie: porty docelowe](screenshots/03-netflow.png)
-![Połączenia na 8080 i 8443](screenshots/04-netflow-8443.png)
-![Czas połączenia i zapytań DNS](screenshots/04b-dns-czas.png)
-![Fałszywe odpowiedzi ARP](screenshots/05-arp.png)
-![Przechwycone logowanie (hasło zamazane)](screenshots/06-post.png)
-![Domena exfil-domain.xyz](screenshots/07-dns.png)
-![Losowe subdomeny](screenshots/07b-dns-zapytania.png)

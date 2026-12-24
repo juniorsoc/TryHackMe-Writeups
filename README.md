@@ -31,7 +31,7 @@ Skupiam się na metodyce, analizie i wnioskach.
 
 | Pokój | Kategoria | Status |
 |-------|-----------|--------|
-| Wkrótce | | |
+| [The Crown Jewel](04-cyber-defense/the-crown-jewel/) | Cyber Defense | Ukończony |
 
 ## Cel
 
